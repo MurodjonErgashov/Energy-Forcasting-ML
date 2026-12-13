@@ -10,43 +10,12 @@ import pandas as pd
 from src import config
 
 
-def utc_offsets(temperature, hours):
-    """Weather timestamps are UTC, meter timestamps are local. Estimate each site's
-    offset from the data: the warmest hour of an average day should be about 14:00."""
-    hod = hours.hour.to_numpy()
-    offsets = []
-    for site in temperature:
-        ok = np.isfinite(site)
-        if ok.sum() < 24 * 7:
-            offsets.append(0)
-            continue
-        total = np.bincount(hod[ok], weights=site[ok], minlength=24)
-        count = np.bincount(hod[ok], minlength=24)
-        peak = int(np.argmax(total / np.maximum(count, 1)))
-        offsets.append(int((14 - peak + 12) % 24 - 12))
-    return offsets
-
-
-def shift(a, k):
-    """Move values k hours later in time, filling the gap with NaN."""
-    out = np.full_like(a, np.nan)
-    if k > 0:
-        out[k:] = a[:-k]
-    elif k < 0:
-        out[:k] = a[-k:]
-    else:
-        out[:] = a
-    return out
-
-
-def clean_weather(weather, hours):
-    offsets = utc_offsets(weather["air_temperature"], hours)
-    for name, grid in weather.items():
-        for site, k in enumerate(offsets):
-            aligned = pd.Series(shift(grid[site], k))
-            # short gaps: interpolate. Long gaps stay NaN, LightGBM handles them.
-            grid[site] = aligned.interpolate(limit=6, limit_direction="both").to_numpy()
-    return offsets
+def clean_weather(weather):
+    """Fill short gaps. Weather and meter timestamps are both local time already."""
+    for grid in weather.values():
+        for site in range(len(grid)):
+            # Long gaps stay NaN, LightGBM handles them.
+            grid[site] = pd.Series(grid[site]).interpolate(limit=6, limit_direction="both").to_numpy()
 
 
 def runs(values):
@@ -84,11 +53,7 @@ def bad_reading_mask(y, meter_types, months):
 
 def clean(data):
     """Returns (clean readings, bad mask, report)."""
-    offsets = clean_weather(data.weather, data.hours)
-
-    # Site 0 electricity is recorded in kBTU, everything else in kWh.
-    kbtu = (data.meters.site_id == 0) & (data.meters.meter == 0)
-    data.y[kbtu.to_numpy()] *= 0.2931
+    clean_weather(data.weather)
 
     masks = bad_reading_mask(data.y, data.meters.meter.to_numpy(), data.hours.month.to_numpy())
     bad = np.logical_or.reduce(list(masks.values()))
@@ -101,7 +66,5 @@ def clean(data):
         "missing": int(data.y.size) - present,
         "removed": {name: int(m.sum()) for name, m in masks.items()},
         "removed_total": int(bad.sum()),
-        "site_utc_offsets": offsets,
-        "kbtu_meters_converted": int(kbtu.sum()),
     }
     return y_clean, bad, report

@@ -37,7 +37,7 @@ def find_anomalies(data, bad, windows):
                     continue
                 found.append({
                     "row": int(i), "window": w["start"],
-                    "building_id": int(data.meters.building_id[i]),
+                    "building_id": str(data.meters.building_id[i]),
                     "meter": METER_NAMES[int(data.meters.meter[i])],
                     "start": str(data.hours[w["cutoff"] + a])[:16],
                     "hours": int(b - a),
@@ -63,7 +63,7 @@ def viewer_series(data, window_by_start, start, i):
     span = slice(w["cutoff"], w["cutoff"] + HORIZON)
     return {
         "id": f"{start}|{i}", "window": start,
-        "building_id": int(data.meters.building_id[i]),
+        "building_id": str(data.meters.building_id[i]),
         "meter": METER_NAMES[int(data.meters.meter[i])],
         "use": str(data.meters.primary_use[i]),
         "actual": rounded(data.y[i, span], 1),

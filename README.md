@@ -1,4 +1,4 @@
-# Building energy forecasting (ASHRAE GEPIII)
+# Building energy forecasting (Building Data Genome Project 2)
 
 Forecast each building meter's hourly use one week ahead, and flag readings that
 fall outside the expected range (waste or bad data).
@@ -34,12 +34,25 @@ On macOS, if `import lightgbm` fails on `libomp.dylib`:
 
 ## Get the data
 
-1. Accept the rules: https://www.kaggle.com/competitions/ashrae-energy-prediction/rules
-2. `uv run kaggle auth login`
-3. `uv run python scripts/download_data.py`
+```bash
+uv run python scripts/download_data.py
+```
 
-This puts `train.csv`, `building_metadata.csv` and `weather_train.csv` in `data/raw`.
-The competition's `test.csv` has no meter readings, so it is not used.
+No account or login. This puts about 350 MB into `data/raw`: hourly electricity,
+chilled water, steam and hot water readings for 2016 and 2017, building metadata
+and weather.
+
+## Data licence and credit
+
+The data is from the
+[Building Data Genome Project 2](https://github.com/buds-lab/building-data-genome-project-2):
+Miller, C. et al. "The Building Data Genome Project 2, energy meter data from the
+ASHRAE Great Energy Predictor III competition." Sci Data 7, 368 (2020).
+https://doi.org/10.1038/s41597-020-00712-x
+
+The repository's LICENSE file is CC BY-SA 4.0 (its Zenodo v1.0 record says CC BY 4.0).
+This project follows the stricter one: if you publish the data or results made from
+it, such as `app/data/report.js`, give credit and share them under CC BY-SA 4.0.
 
 ## Run
 
@@ -59,14 +72,14 @@ scheduled; use cron or Airflow for that.
 | `outputs/anomalies.csv` | every flagged period |
 | `outputs/lightgbm_model.txt` | the last trained model |
 
-"Latest week" is the last week of 2016 in the backtest, where actual readings
+"Latest week" is the last week of 2017 in the backtest, where actual readings
 exist. It is not a forecast of the present.
 
 ## Decisions to review
 
 These set whether the results can be trusted. Be ready to defend each one.
 
-**Backtest.** Six one-week windows from July to December 2016, each trained only on
+**Backtest.** Six one-week windows from July to December 2017, each trained only on
 earlier data. An extra June window sizes the first prediction intervals. Random
 splits would let the model learn from the future.
 
@@ -90,6 +103,6 @@ The website states whether it did.
 ## Limits
 
 * Weather is treated as perfectly known. The website shows the effect of a 2 °C error.
-* One year of data, so the model forecasts some seasons it has never seen.
+* Two years of data, so each season has been seen only once before it is forecast.
 * Spike and stuck-value rules look at the whole series, including the backtest weeks.
 * No deep model (N-HiTS or TFT) yet, so "when is deep learning worth it" is still open.

@@ -4,9 +4,9 @@ HORIZON = 168  # forecast one week ahead, so no feature may use data newer than 
 
 # Walk-forward backtest: each date is a Monday. The model sees only data before it
 # and forecasts the following 7 days.
-CALIBRATION_WINDOW = "2016-06-13"  # only used to size the first prediction intervals
-TEST_WINDOWS = ["2016-07-11", "2016-08-08", "2016-09-12",
-                "2016-10-10", "2016-11-14", "2016-12-12"]
+CALIBRATION_WINDOW = "2017-06-12"  # only used to size the first prediction intervals
+TEST_WINDOWS = ["2017-07-10", "2017-08-07", "2017-09-11",
+                "2017-10-09", "2017-11-13", "2017-12-11"]
 
 # Cleaning rules (hours)
 ZERO_RUN = 48         # zeros this long are treated as a meter fault, see step2_clean

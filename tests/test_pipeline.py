@@ -27,9 +27,8 @@ def cleaned(raw):
 
 def test_cleaning_finds_planted_faults(cleaned):
     data, y_clean, bad, report = cleaned
-    i = data.meters.index[(data.meters.building_id == 2) & (data.meters.meter == 0)][0]
+    i = data.meters.index[(data.meters.building_id == "b2") & (data.meters.meter == 0)][0]
     assert bad[i, 1000:1100].all() and bad[i, 5000:5100].all()
-    assert report["site_utc_offsets"] == [-5, 0]
 
 
 def test_features_never_see_the_last_week(cleaned):
@@ -57,4 +56,4 @@ def test_end_to_end(cleaned, tmp_path, monkeypatch):
     assert payload["series"] and (tmp_path / "outputs" / "forecasts_latest.csv").exists()
     for t in payload["final"]["by_type"]:
         assert len(t["actual"]) == len(t["forecast"]) == config.HORIZON
-    assert any(a["building_id"] == 4 and a["direction"] == "above" for a in payload["anomalies"])
+    assert any(a["building_id"] == "b4" and a["direction"] == "above" for a in payload["anomalies"])

@@ -48,6 +48,9 @@
   <h1>Building energy forecasting</h1>
   <p class="muted" id="subtitle">No results yet. Run <code>uv run python run.py</code>, then reload this page.</p>
   <div id="content"></div>
+  <p class="muted">Data: <a href="https://github.com/buds-lab/building-data-genome-project-2">Building Data Genome Project 2</a>
+    (Miller et al., Scientific Data 7, 368, 2020), licensed
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Readings shown here were cleaned, sampled and summarised.</p>
 </main>
 <div id="tip"></div>
 <script src="data/report.js"></script>
@@ -117,7 +120,7 @@
   });
 
   document.getElementById("subtitle").textContent =
-    `ASHRAE Great Energy Predictor III · ${E.meters.toLocaleString("en-US")} meters in ${E.buildings.toLocaleString("en-US")} buildings at ${E.sites} sites · one week ahead, hourly · built ${R.generated}`;
+    `Building Data Genome Project 2 · ${E.meters.toLocaleString("en-US")} meters in ${E.buildings.toLocaleString("en-US")} buildings at ${E.sites} sites · one week ahead, hourly · built ${R.generated}`;
 
   const n = S.windows.length, mean = S.overall;
   const better = mean.lightgbm.rmsle < mean.seasonal_naive.rmsle
@@ -162,7 +165,7 @@
       <h3>Readings set aside, by rule</h3>
       ${barChart(Object.entries(C.removed))}
       <details><summary class="muted">Show as table</summary>${table(["Rule", "Readings", "Share"], removed)}</details>
-      <p class="muted">Weather was shifted from UTC to local time per site. ${C.kbtu_meters_converted} site 0 electricity meters were converted from kBTU to kWh.</p>
+      <p class="muted">Readings are in kWh and weather is in local time, as published.</p>
     </div>
 
     <h2 id="eda">2. Exploratory analysis, step by step</h2>
@@ -219,14 +222,14 @@
     <h2 id="meters">5. Meters and anomalies</h2>
     <div class="card">
       <select id="pick" aria-label="Meter and week">${R.series.map((s, i) =>
-        `<option value="${i}">Building ${s.building_id} · ${esc(s.meter)} · ${esc(s.use)} · week of ${s.window}</option>`).join("")}</select>
+        `<option value="${i}">${esc(s.building_id)} · ${esc(s.meter)} · ${esc(s.use)} · week of ${s.window}</option>`).join("")}</select>
       <div id="viewer" style="margin-top:12px"></div>
     </div>
     <div class="card">
       <h3>Largest anomalies</h3>
       <p class="muted">At least 6 hours in a row outside the range. Select a row to see it above. "Bad data" means a cleaning rule also caught those hours.</p>
       ${table(["Building", "Meter", "From", "Hours", "Actual", "Expected", "Direction", "Likely"], R.anomalies.map(a =>
-        `<tr class="pick" tabindex="0" data-id="${a.id}">${[a.building_id, a.meter, a.start, a.hours, fmt(a.actual, 0), fmt(a.expected, 0), a.direction, a.likely].map(c => `<td>${c}</td>`).join("")}</tr>`))}
+        `<tr class="pick" tabindex="0" data-id="${a.id}">${[esc(a.building_id), a.meter, a.start, a.hours, fmt(a.actual, 0), fmt(a.expected, 0), a.direction, a.likely].map(c => `<td>${c}</td>`).join("")}</tr>`))}
     </div>`;
 
   const pick = document.getElementById("pick"), viewer = document.getElementById("viewer");
