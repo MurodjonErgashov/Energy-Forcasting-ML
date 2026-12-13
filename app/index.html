@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building energy forecasting</title>
+<style>
+  :root { color-scheme: light; --page:#f6f6f4; --card:#fff; --ink:#191919; --muted:#666; --line:#e4e4e0;
+          --s1:#257de0; --s2:#f47230; --s3:#00b894; --critical:#c9302c; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --page:#121212; --card:#1c1c1c; --ink:#efefef; --muted:#9c9c9c; --line:#333;
+            --s1:#338ced; --s2:#e76624; --s3:#00a888; --critical:#f0716d; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:15px/1.5 system-ui,sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { margin:0 0 4px; font-size:26px; } h2 { font-size:18px; margin:36px 0 8px; }
+  h3 { font-size:14px; margin:0 0 8px; }
+  p { margin:4px 0 12px; } .muted { color:var(--muted); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:12px; min-width:0; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+  .two { grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); }
+  @media (max-width:460px) { .two { grid-template-columns:1fr; } }
+  .grid > .card { margin:0; }
+  .tile b { display:block; font-size:28px; font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  th,td { text-align:right; padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child,td:first-child { text-align:left; } th { color:var(--muted); font-weight:500; }
+  .scroll { overflow:auto; max-height:540px; }
+  select { font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:5px 8px; max-width:100%; }
+  svg { width:100%; height:auto; display:block; overflow:visible; }
+  svg text { fill:var(--muted); font-size:11px; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+  nav a { color:var(--ink); text-decoration:none; font-size:13px; border:1px solid var(--line); border-radius:99px; padding:4px 12px; background:var(--card); }
+  h2 { scroll-margin-top:12px; }
+  .bars { display:grid; grid-template-columns:max-content 1fr max-content; gap:6px 10px; align-items:center; font-size:13px; }
+  .bars i { display:block; height:14px; min-width:1px; background:var(--s1); border-radius:0 4px 4px 0; }
+  .takeaway { font-size:13px; margin:8px 0 0; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-bottom:8px; }
+  .legend i { display:inline-block; width:12px; height:3px; margin-right:6px; vertical-align:middle; }
+  tr.pick { cursor:pointer; } tr.pick:hover { background:var(--page); }
+  #tip { position:fixed; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px;
+         padding:6px 10px; font-size:12px; display:none; box-shadow:0 4px 12px #0002; white-space:pre; z-index:2; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Building energy forecasting</h1>
+  <p class="muted" id="subtitle">No results yet. Run <code>uv run python run.py</code>, then reload this page.</p>
+  <div id="content"></div>
+</main>
+<div id="tip"></div>
+<script src="data/report.js"></script>
+<script>
+(function () {
+  const R = window.REPORT;
+  if (!R) return;
+  const S = R.results, E = R.eda, C = R.cleaning;
+  const LABEL = { seasonal_naive: "Seasonal naive", temperature_regression: "Temperature regression", lightgbm: "LightGBM" };
+  const MODELS = Object.keys(LABEL), COLOR = ["var(--s1)", "var(--s2)", "var(--s3)"];
+  const fmt = (v, d = 3) => v == null ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: d });
+  const pct = v => v == null ? "–" : (v * 100).toFixed(1) + "%";
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  const tr = cells => `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`;
+  const legend = items => `<div class="legend">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</div>`;
+
+  // One line chart for everything: series = [{name, color, values, dash}], band = [lower, upper]
+  const charts = [];
+  function lineChart(labels, series, { band, marks = [], height = 240, width = 480, digits = 2, dots = false } = {}) {
+    const W = width, H = height, L = 46, B = 22, T = 8, n = labels.length;
+    const all = series.flatMap(s => s.values).concat(band ? band.flat() : []).filter(v => v != null);
+    const max = (Math.max(...all, 0) || 1) * 1.05;
+    const x = i => L + (W - L - 6) * (n > 1 ? i / (n - 1) : .5), y = v => T + (H - T - B) * (1 - v / max);
+    const path = vals => { let d = "", pen = false; vals.forEach((v, i) => {
+      if (v == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; }); return d; };
+    let g = "";
+    for (let k = 0; k <= 4; k++) { const v = max * k / 4;
+      g += `<line x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v, max > 20 ? 0 : 2)}</text>`; }
+    const step = Math.ceil(n / (W > 600 ? 8 : 6));
+    for (let i = 0; i < n; i += step) g += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${labels[i]}</text>`;
+    if (band) { const pts = [];
+      band[1].forEach((v, i) => v != null && pts.push(`${x(i)},${y(v)}`));
+      band[0].map((v, i) => [v, i]).reverse().forEach(([v, i]) => v != null && pts.push(`${x(i)},${y(v)}`));
+      g += `<polygon points="${pts.join(" ")}" fill="var(--s2)" opacity=".18"/>`; }
+    series.forEach(s => {
+      g += `<path d="${path(s.values)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" ${s.dash ? 'stroke-dasharray="5 3"' : ""}/>`;
+      if (dots) s.values.forEach((v, i) => { if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`; });
+    });
+    marks.forEach(([i, v]) => g += `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="var(--critical)" stroke="var(--card)" stroke-width="2"/>`);
+    g += `<line class="cross" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/>`;
+    charts.push({ labels, series, band, W, L, n, x, digits });
+    return `<svg viewBox="0 0 ${W} ${H}" data-chart="${charts.length - 1}">${g}</svg>`;
+  }
+
+  // Horizontal bars for counts: items = [[label, value]]
+  const barChart = items => { const max = Math.max(...items.map(i => i[1]), 1);
+    return `<div class="bars">${items.map(([k, v]) =>
+      `<span>${esc(k)}</span><span title="${esc(k)}: ${fmt(v, 0)}"><i style="width:${v / max * 100}%"></i></span><span>${fmt(v, 0)}</span>`).join("")}</div>`; };
+
+  // crosshair + tooltip
+  const tip = document.getElementById("tip");
+  document.addEventListener("pointermove", ev => {
+    document.querySelectorAll(".cross").forEach(l => l.setAttribute("visibility", "hidden"));
+    const svg = ev.target.closest("svg[data-chart]");
+    if (!svg) { tip.style.display = "none"; return; }
+    const c = charts[svg.dataset.chart], box = svg.getBoundingClientRect();
+    const px = (ev.clientX - box.left) * c.W / box.width;
+    const i = Math.max(0, Math.min(c.n - 1, Math.round((px - c.L) / (c.W - c.L - 6) * (c.n - 1))));
+    const line = svg.querySelector(".cross");
+    line.setAttribute("x1", c.x(i)); line.setAttribute("x2", c.x(i)); line.setAttribute("visibility", "visible");
+    let text = c.labels[i] + "\n" + c.series.map(s => `${s.name}: ${fmt(s.values[i], c.digits)}`).join("\n");
+    if (c.band) text += `\nRange: ${fmt(c.band[0][i], c.digits)} to ${fmt(c.band[1][i], c.digits)}`;
+    tip.textContent = text; tip.style.display = "block";
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
+  });
+
+  document.getElementById("subtitle").textContent =
+    `ASHRAE Great Energy Predictor III · ${E.meters.toLocaleString("en-US")} meters in ${E.buildings.toLocaleString("en-US")} buildings at ${E.sites} sites · one week ahead, hourly · built ${R.generated}`;
+
+  const n = S.windows.length, mean = S.overall;
+  const better = mean.lightgbm.rmsle < mean.seasonal_naive.rmsle
+    ? pct(1 - mean.lightgbm.rmsle / mean.seasonal_naive.rmsle) + " lower error than seasonal naive"
+    : "not better than seasonal naive overall";
+  const coverage = S.windows.reduce((a, w) => a + w.coverage, 0) / n;
+  const tile = (title, value, note) => `<div class="card tile"><span class="muted">${title}</span><b>${value}</b><span class="muted">${note}</span></div>`;
+
+  const hours24 = [...Array(24).keys()].map(h => h + ":00");
+  const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+  const types = E.by_type.map(t => t.meter);
+  const extremes = (values, labels) => {
+    const known = values.map((v, i) => [v, labels[i]]).filter(p => p[0] != null).sort((a, b) => a[0] - b[0]);
+    return known.length ? { low: known[0], high: known[known.length - 1] } : null; };
+  const takeaway = (values, labels, what) => { const e = extremes(values, labels);
+    return e ? `<p class="takeaway">Highest ${what} <b>${e.high[1]}</b> (${fmt(e.high[0], 2)}), lowest ${what} <b>${e.low[1]}</b> (${fmt(e.low[0], 2)}).</p>` : ""; };
+  const smallCharts = (labels, series, note, isLegend) => `<div class="grid two">` + types.map(t =>
+    `<div class="card"><h3>${t}</h3>${isLegend ? legend([["weekday", "var(--s1)"], ["weekend", "var(--s2)"]]) : ""}${lineChart(labels, series(t), { height: 180 })}${note(t)}</div>`).join("") + "</div>";
+  const step = (number, title, note) => `<h3 style="margin-top:24px">Step ${number} · ${title}</h3><p class="muted">${note}</p>`;
+  const F = R.final;
+
+  const removed = Object.entries(C.removed).map(([k, v]) => tr([k, fmt(v, 0), pct(v / C.readings)]));
+
+  const days = "Sun Mon Tue Wed Thu Fri Sat".split(" ");
+  const weekLabel = (start, h) => { const d = new Date(Date.parse(start + "T00:00:00Z") + h * 36e5);
+    return `${days[d.getUTCDay()]} ${d.getUTCDate()}, ${String(d.getUTCHours()).padStart(2, "0")}h`; };
+
+  document.getElementById("content").innerHTML = `
+    <div class="grid">
+      ${tile("LightGBM error (RMSLE, lower is better)", fmt(mean.lightgbm.rmsle), better)}
+      ${tile("Backtest weeks beating seasonal naive", `${S.lightgbm_beats_naive_in} of ${n}`, S.done_when_met ? "Project target met" : "Project target not met")}
+      ${tile("Inside the prediction range", pct(coverage), `target ${pct(S.coverage_target)}`)}
+      ${tile("Anomalies flagged", fmt(R.anomaly_count, 0), `over ${n} backtest weeks`)}
+    </div>
+
+    <nav>${[["cleaning", "1. Cleaning"], ["eda", "2. Exploration"], ["models", "3. Models"], ["final", "4. Final prediction"], ["meters", "5. Meters and anomalies"]]
+      .map(([id, n]) => `<a href="#${id}">${n}</a>`).join("")}</nav>
+
+    <h2 id="cleaning">1. Data cleaning</h2>
+    <div class="card">
+      <p>${fmt(C.readings, 0)} readings, ${fmt(C.missing, 0)} hourly slots with no reading. ${fmt(C.removed_total, 0)} readings were set aside as faulty.</p>
+      <h3>Readings set aside, by rule</h3>
+      ${barChart(Object.entries(C.removed))}
+      <details><summary class="muted">Show as table</summary>${table(["Rule", "Readings", "Share"], removed)}</details>
+      <p class="muted">Weather was shifted from UTC to local time per site. ${C.kbtu_meters_converted} site 0 electricity meters were converted from kBTU to kWh.</p>
+    </div>
+
+    <h2 id="eda">2. Exploratory analysis, step by step</h2>
+    <p class="muted">In the load charts, load is divided by each meter's own average, so 1.0 means "a typical hour for this meter".</p>
+    ${step("2.1", "What is in the data", "How many meters of each type, and what the buildings are used for.")}
+    <div class="grid two">
+      <div class="card"><h3>Meters by type</h3>${barChart(E.by_type.map(t => [t.meter, t.meters]))}</div>
+      <div class="card"><h3>Buildings by primary use (top 8)</h3>${barChart(Object.entries(E.building_use))}</div>
+    </div>
+    ${step("2.2", "How complete it is", "Share of hours with a usable reading after cleaning.")}
+    <div class="card">${table(["Meter type", "Meters", "Median reading", "Usable hours"],
+      E.by_type.map(t => tr([t.meter, fmt(t.meters, 0), fmt(t.median_reading, 1), pct(t.usable_share)])))}</div>
+    ${step("2.3", "Daily shape", "Average load by hour of day.")}
+    ${smallCharts(hours24, t => [{ name: "weekday", color: "var(--s1)", values: E.profile[t].weekday },
+      { name: "weekend", color: "var(--s2)", values: E.profile[t].weekend }], t => takeaway(E.profile[t].weekday, hours24, "weekday load at"), true)}
+    ${step("2.4", "Season", "Average load by month.")}
+    ${smallCharts(months, t => [{ name: t, color: "var(--s1)", values: E.monthly[t] }], t => takeaway(E.monthly[t], months, "load in"))}
+    ${step("2.5", "Temperature", "Average load by outdoor temperature (°C).")}
+    ${smallCharts(E.temperature.bins.map(b => b + "°"), t => [{ name: t, color: "var(--s1)", values: E.temperature[t] }],
+      t => takeaway(E.temperature[t], E.temperature.bins.map(b => b + " °C"), "load at"))}
+
+    <h2 id="models">3. Models and backtest</h2>
+    <p>Each week is forecast using only data from before it. Best model on average: <b>${LABEL[S.champion]}</b>.</p>
+    <div class="card">
+      <h3>RMSLE per backtest week</h3>
+      ${legend(MODELS.map((m, i) => [LABEL[m], COLOR[i]]))}
+      ${lineChart(S.windows.map(w => w.start.slice(5)), MODELS.map((m, i) => ({ name: LABEL[m], color: COLOR[i], values: S.windows.map(w => w.scores[m].rmsle) })), { width: 960, height: 260, digits: 3, dots: true })}
+      ${table(["Week starting", ...MODELS.map(m => LABEL[m]), "Inside range"],
+        S.windows.map(w => tr([w.start, ...MODELS.map(m => fmt(w.scores[m].rmsle)), pct(w.coverage)])))}
+    </div>
+    <div class="grid two">
+      <div class="card"><h3>By meter type (all weeks)</h3>
+        ${table(["Meter / model", "RMSLE", "MAE", "WAPE"], S.by_type.flatMap(t =>
+          [`<tr><th colspan="4">${t.meter}</th></tr>`, ...MODELS.map(m => tr([LABEL[m], fmt(t[m].rmsle), fmt(t[m].mae, 1), pct(t[m].wape)]))]))}
+      </div>
+      <div class="card"><h3>What LightGBM relies on</h3>
+        ${table(["Feature", "Share of gain"], S.importance.map(f => tr([f.feature, pct(f.share)])))}
+        <h3 style="margin-top:16px">If the weather forecast is wrong</h3>
+        <p>RMSLE goes from ${fmt(S.weather_check.rmsle_perfect_weather)} to ${fmt(S.weather_check.rmsle_noisy_weather)} with about ${S.weather_check.noise_degrees} °C of temperature error (latest week).</p>
+        <p class="muted">The backtest otherwise assumes the weather is known exactly, so it is somewhat optimistic.</p>
+      </div>
+    </div>
+
+    <h2 id="final">4. Final prediction</h2>
+    ${F ? `<p>Week of <b>${F.start}</b>, forecast by <b>${LABEL[S.champion]}</b> and compared with what was actually used. Summed over all meters of a type, counting only hours with a usable reading. This is the last week of the backtest, not a forecast of the present.</p>
+    <div class="grid">${F.by_type.map(t => tile(t.meter + ": forecast total", fmt(t.total_forecast, 0),
+      `actual ${fmt(t.total_actual, 0)} · ${t.difference == null ? "–" : (t.difference >= 0 ? "+" : "") + pct(t.difference)}`)).join("")}</div>
+    <div class="grid two" style="margin-top:12px">${F.by_type.map(t => `<div class="card"><h3>${t.meter}</h3>
+      ${legend([["Actual", "var(--s1)"], ["Forecast (dashed)", "var(--s2)"]])}
+      ${lineChart(t.actual.map((_, h) => weekLabel(F.start, h)), [{ name: "Actual", color: "var(--s1)", values: t.actual },
+        { name: "Forecast", color: "var(--s2)", values: t.forecast, dash: true }], { height: 220, digits: 0 })}</div>`).join("")}</div>`
+    : `<p class="muted">Run <code>uv run python run.py</code> again to add this section.</p>`}
+
+    <h2 id="meters">5. Meters and anomalies</h2>
+    <div class="card">
+      <select id="pick" aria-label="Meter and week">${R.series.map((s, i) =>
+        `<option value="${i}">Building ${s.building_id} · ${esc(s.meter)} · ${esc(s.use)} · week of ${s.window}</option>`).join("")}</select>
+      <div id="viewer" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h3>Largest anomalies</h3>
+      <p class="muted">At least 6 hours in a row outside the range. Select a row to see it above. "Bad data" means a cleaning rule also caught those hours.</p>
+      ${table(["Building", "Meter", "From", "Hours", "Actual", "Expected", "Direction", "Likely"], R.anomalies.map(a =>
+        `<tr class="pick" tabindex="0" data-id="${a.id}">${[a.building_id, a.meter, a.start, a.hours, fmt(a.actual, 0), fmt(a.expected, 0), a.direction, a.likely].map(c => `<td>${c}</td>`).join("")}</tr>`))}
+    </div>`;
+
+  const pick = document.getElementById("pick"), viewer = document.getElementById("viewer");
+  function show(i) {
+    const s = R.series[i];
+    const labels = s.actual.map((_, h) => weekLabel(s.window, h));
+    const marks = s.actual.map((v, h) => v != null && (v > s.upper[h] || v < s.lower[h]) ? [h, v] : null).filter(Boolean);
+    viewer.innerHTML = legend([["Actual", "var(--s1)"], ["Forecast (dashed), shaded 80% range", "var(--s2)"], ["Outside range", "var(--critical)"]]) +
+      lineChart(labels, [{ name: "Actual", color: "var(--s1)", values: s.actual },
+                         { name: "Forecast", color: "var(--s2)", values: s.forecast, dash: true }],
+                { band: [s.lower, s.upper], marks, width: 960, height: 300, digits: 1 }) +
+      `<details><summary class="muted">Show as table</summary>${table(["Hour", "Actual", "Forecast", "Low", "High"],
+        labels.map((l, h) => tr([l, fmt(s.actual[h], 1), fmt(s.forecast[h], 1), fmt(s.lower[h], 1), fmt(s.upper[h], 1)])))}</details>`;
+  }
+  pick.addEventListener("change", () => show(+pick.value));
+  const open = id => { const i = R.series.findIndex(s => s.id === id); if (i < 0) return;
+    pick.value = i; show(i); pick.scrollIntoView({ behavior: "smooth" }); };
+  document.querySelectorAll("tr.pick").forEach(r => {
+    r.addEventListener("click", () => open(r.dataset.id));
+    r.addEventListener("keydown", e => e.key === "Enter" && open(r.dataset.id));
+  });
+  if (R.series.length) show(0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+# Competition data must not be redistributed
+data/
+outputs/
+app/data/
+# Credentials
+kaggle.json
+.env
