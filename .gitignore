@@ -2,10 +2,10 @@
 __pycache__/
 .pytest_cache/
 .DS_Store
-# Competition data must not be redistributed
-data/
+# Downloaded data and run outputs are not committed.
+# app/data/report.js is committed: the published website reads it.
+/data/
 outputs/
-app/data/
 # Credentials
 kaggle.json
 .env
